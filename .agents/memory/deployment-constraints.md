@@ -13,4 +13,4 @@ Replit's pip executable can disable user-site packages even when the interactive
 
 **Why:** A publish failed during dependency installation with "User site-packages are disabled for this Python"; the pip executable wrapper explicitly set PYTHONNOUSERSITE.
 
-**How to apply:** When this recurs, inspect the actual pip executable wrapper rather than relying only on Python's site.ENABLE_USER_SITE. Non-user installation into the existing project package prefix passed a dependency dry run; the subsequent publish still needs confirmation.
+**How to apply:** Inspect the actual pip executable wrapper rather than relying only on Python's site.ENABLE_USER_SITE. Shared environment settings passed locally but did not reach the publishing dependency-install stage. The wrapper also skips user-level pip configuration when user-site packages are disabled. Bootstrapping a project-local pip entry point avoided that wrapper and passed the dependency dry run with the shared overrides removed. A subsequent publish still needs confirmation; do not claim the publishing issue is resolved from a workspace-only check.
