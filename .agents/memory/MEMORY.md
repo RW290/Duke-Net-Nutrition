@@ -1,0 +1,1 @@
+- [Deployment constraints](deployment-constraints.md) — Autoscale is an explicit user choice despite SQLite/scheduler risks; pip wrappers can disable user installs.

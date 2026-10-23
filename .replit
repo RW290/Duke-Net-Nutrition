@@ -44,6 +44,10 @@ externalPort = 80
 DUKE_NUTRITION_DB = "/data/data.sqlite3"
 ALLOWED_ORIGINS = "https://duke-nutrition-tracker.replit.app,https://2f12dfdc-1726-49da-9adf-6e5074280a26-00-3i0wtoq4qsya5.janeway.replit.dev"
 
+[userenv.shared]
+PIP_PREFIX = "/home/runner/workspace/.pythonlibs"
+PIP_USER = "false"
+
 [deployment]
 deploymentTarget = "autoscale"
 run = ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
