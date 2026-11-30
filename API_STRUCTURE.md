@@ -78,6 +78,32 @@ the menu items.
 `GET /units/{unitId}/dishes`
 
 Returns grouped dishes for locations whose menu is organized by categories.
+`GET /menus/{menuOid}/dishes` does the same for one meal period.
+
+```json
+{
+  "dishes": [{"dishName": "Sashimi Bowl", "sections": []}],
+  "standalone": [
+    {"categoryId": "4", "header": "Desserts", "items": [
+      {"detailOid": "456", "name": "Tiramisu", "servingSizeText": "Slice",
+       "servingSizeGrams": null, "servingSizeGramsSource": null,
+       "foodType": "Desserts", "station": "Desserts"}
+    ]}
+  ],
+  "standaloneByFoodType": [
+    {"foodType": "Desserts", "itemCount": 1, "items": []}
+  ]
+}
+```
+
+`standaloneByFoodType` holds the same items as `standalone`, sorted into the
+fixed food types in display order: Entrees, Sandwiches and Wraps, Salads and
+Bowls, Soups, Sides, Breakfast, Pastries and Bakery, Desserts, Snacks, Drinks,
+Sauces and Toppings, Other. Types with no items are omitted.
+
+Every menu item carries `servingSizeText` and `servingSizeGrams`. Grams are
+`null` when the serving is a count or a volume. `servingOptions` lists the
+portions when Duke offers more than one.
 
 `GET /menus/{menuOid}/items`
 
@@ -100,6 +126,10 @@ The primary nutrition fields are:
   "totalCarbG": 30
 }
 ```
+
+The response also carries `servingSizeText`, `servingSizeGrams` and
+`servingSizeGramsSource` (`label`, `serving_text` or `null`). Grams stated on
+the label win over grams implied by the serving text.
 
 `POST /items/{detailOid}/scale`
 
@@ -128,15 +158,18 @@ Request body:
 ```
 
 Each component is scaled independently. The response contains the resolved
-components and a `totalNutrition` object.
+components and a `totalNutrition` object. Each resolved component carries
+`servingSizeText`, `servingSizeGrams` and `totalGrams` (`quantity ×
+servingSizeGrams`, or `null`). A manual component may send its own
+`servingSizeText` and `servingSizeGrams`.
 
 ### Meal Log
 
 `POST /log`
 
 Accepts the same `components` structure as `/meals/compute`, plus an optional
-`label` and ISO-8601 `timestamp`. The server stores the nutrition values at log
-time.
+`label` and ISO-8601 `timestamp`. The server stores the nutrition values, the
+serving text and the serving grams of each component at log time.
 
 `GET /log?date=YYYY-MM-DD`
 

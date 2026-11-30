@@ -358,3 +358,144 @@ def test_sweep_guard_leaves_menus_without_a_unit_name_alone():
     cats = [{"categoryId": c, "header": h, "items": []} for c, h in FREEMAN]
     result = group_categories(cats, overrides={})
     assert "venueSweepsRejected" not in result
+
+
+# Real headers and categoryIds captured by scripts/audit_menus.py on 2026-11-29.
+IL_FORNO = [
+    ("231", "Pasta Station"),
+    ("479", "Build Your Own Pasta (Choose One)"),
+    ("919", "Build Your Own Pasta (Sauce - Choose One)"),
+    ("3444", "Build Your Own Pasta Protein (Choose One)"),
+    ("921", "Build Your Own Pasta Toppings (Choose Three)"),
+    ("3111", "Personal Artisan Pizza"),
+    ("3112", "Personal Artisan Pizza Gluten Free Crust"),
+    ("480", "Build Your Own Pizza (Crust - Choose One)"),
+    ("918", "Build Your Own Pizza (Sauce - Choose One)"),
+    ("920", "Build Your Own Pizza (Toppings)"),
+    ("4686", "Pizza by the Slice"),
+    ("234", "Sides"),
+    ("4", "Desserts"),
+]
+
+FARMSTEAD = [
+    ("582", "Carving Station"),
+    ("571", "Entree"),
+    ("568", "Sandwiches"),
+    ("5045", "Salad Base"),
+    ("5100", "Salad Proteins"),
+    ("5102", "Salad Cheese"),
+    ("5103", "Salad Vegetables"),
+    ("5104", "Additional Salad Toppings"),
+    ("36", "Salad Dressing"),
+    ("572", "Sides"),
+]
+
+SKILLET = [
+    ("1184", "Fast Lane Blue Plate"),
+    ("2096", "Build a Biscuit or Sandwich Breads (Choose 1)"),
+    ("474", "Build a Biscuit or Sandwich Fillings"),
+    ("1208", "Waffle Station"),
+    ("1183", "Pancakes"),
+    ("1500", "Pancake Toppings"),
+    ("5091", "Skillet Fast Lane, Blue Plate and Omelet Toppings"),
+    ("471", "Breakfast Side"),
+]
+
+SPROUT = [
+    ("571", "Entree"),
+    ("568", "Sandwiches"),
+    ("572", "Sides"),
+    ("5", "Salads"),
+    ("1478", "Falafel Bowl (Choose Your Ingredients)"),
+]
+
+GINGER_SOY_SMALL_BITES = [
+    ("748", "Make  Your Own Rice Bowl (Choose One Base)"),
+    ("749", "Make Your Own Rice Bowl (Choose One Protein)"),
+    ("750", "Make Your Own Rice Bowl (Choose Up to Five Vegetables)"),
+    ("752", "Make Your Own Rice Bowl (Choose up to Two Sauces)"),
+    ("2739", "Pad Thai"),
+    ("388", "Dumplings & Small Bites"),
+    ("5114", "Dumpling and Small Bites Sauces"),
+]
+
+
+def _shipped(pairs, unit_name=None):
+    from app.dishes import load_overrides
+    cats = [{"categoryId": c, "header": h, "items": []} for c, h in pairs]
+    return group_categories(cats, overrides=load_overrides(), unit_name=unit_name,
+                            standalone_units=set())
+
+
+def test_il_forno_pasta_and_pizza_merge_without_overrides():
+    cats = [{"categoryId": c, "header": h, "items": []} for c, h in IL_FORNO]
+    dishes = _by_name(group_categories(cats, overrides={}))
+    assert len(dishes["Build Your Own"]["sections"]) == 7
+    assert "Personal Artisan Pizza" in dishes
+
+
+def test_il_forno_pasta_and_pizza_are_two_dishes():
+    result = _shipped(IL_FORNO, "Il Forno")
+    dishes = _by_name(result)
+    assert set(dishes) == {"Build Your Own Pasta", "Build Your Own Pizza"}
+    assert [s["categoryId"] for s in dishes["Build Your Own Pasta"]["sections"]] == [
+        "479", "919", "3444", "921"]
+    assert [s["categoryId"] for s in dishes["Build Your Own Pizza"]["sections"]] == [
+        "480", "918", "920"]
+    assert [s["role"] for s in dishes["Build Your Own Pizza"]["sections"]] == [
+        "Crust", "Sauce", "Toppings"]
+    standalone = {c["header"] for c in result["standalone"]}
+    assert {"Personal Artisan Pizza", "Personal Artisan Pizza Gluten Free Crust",
+            "Pasta Station", "Pizza by the Slice", "Sides", "Desserts"} == standalone
+
+
+def test_farmstead_salad_sections_form_one_dish():
+    result = _shipped(FARMSTEAD, "The Farmstead")
+    dishes = _by_name(result)
+    assert set(dishes) == {"Build Your Own Salad"}
+    assert [s["categoryId"] for s in dishes["Build Your Own Salad"]["sections"]] == [
+        "5045", "5100", "5102", "5103", "5104", "36"]
+    assert {c["header"] for c in result["standalone"]} == {
+        "Carving Station", "Entree", "Sandwiches", "Sides"}
+
+
+def test_skillet_pancakes_take_their_toppings():
+    result = _shipped(SKILLET, "The Skillet")
+    dishes = _by_name(result)
+    assert set(dishes) == {"Build A Biscuit Or Sandwich", "Pancakes"}
+    assert [s["header"] for s in dishes["Pancakes"]["sections"]] == [
+        "Pancakes", "Pancake Toppings"]
+    standalone = {c["header"] for c in result["standalone"]}
+    assert "Skillet Fast Lane, Blue Plate and Omelet Toppings" in standalone
+    assert "Waffle Station" in standalone and "Fast Lane Blue Plate" in standalone
+
+
+def test_sprout_falafel_bowl_is_a_single_section_dish():
+    result = _shipped(SPROUT, "Sprout")
+    dishes = _by_name(result)
+    assert set(dishes) == {"Falafel Bowl"}
+    section = dishes["Falafel Bowl"]["sections"][0]
+    assert section["categoryId"] == "1478"
+    assert section["role"] == "Ingredients"
+    assert {c["header"] for c in result["standalone"]} == {
+        "Entree", "Sandwiches", "Sides", "Salads"}
+
+
+def test_ginger_soy_dumplings_take_their_sauces():
+    result = _shipped(GINGER_SOY_SMALL_BITES, "Ginger + Soy")
+    dishes = _by_name(result)
+    assert set(dishes) == {"Make Your Own Rice Bowl", "Dumplings & Small Bites"}
+    assert [s["categoryId"] for s in dishes["Dumplings & Small Bites"]["sections"]] == [
+        "388", "5114"]
+    assert len(dishes["Make Your Own Rice Bowl"]["sections"]) == 4
+    assert {c["header"] for c in result["standalone"]} == {"Pad Thai"}
+
+
+def test_shipped_overrides_cover_the_november_2026_regroupings():
+    from app.dishes import load_overrides
+    overrides = load_overrides()
+    assert overrides["3111"] is None and overrides["3112"] is None
+    assert {overrides[c] for c in ("5045", "5100", "5102", "5103", "5104", "36")} == {
+        "Build Your Own Salad"}
+    assert overrides["1478"] == "Falafel Bowl"
+    assert overrides["1183"] == overrides["1500"] == "Pancakes"

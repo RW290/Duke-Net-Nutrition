@@ -167,6 +167,48 @@ abbreviated `LL Salad Cheese` / `LL Sal Veg Etc` / `LL Crouton and Bread`, which
 share no prefix with "Leaf and Ladle". Edits take effect on the next request; no
 restart. Find current ids via `/menus/{menuOid}/dishes` (each section lists one).
 
+### Serving size and grams
+
+Every menu item and every nutrition response carries `servingSizeText` and
+`servingSizeGrams`, plus `servingSizeGramsSource` saying where the grams came
+from:
+
+- `label` — the nutrition label states them, as in `5 oz Portion (171g)`. These
+  always win, because they are the weight Duke's macros describe.
+- `serving_text` — the label states no grams but the serving is a weight
+  (`4 oz Portion`, `1 lb`, `1 Gram Portion`), converted at 28.3495 g/oz.
+- `null` — the serving is a count or a volume (`Sandwich`, `1/2 Cup Serving`,
+  `7 Dumpling Portion`). Grams stay `null`; a weight is never guessed.
+
+Menu rows are parsed without fetching a label, so their grams come from the
+serving text until that item's label has been fetched and cached, after which
+the menu reports the label's grams. A row offering several portions reports the
+one Duke has selected (the one its label describes) in `servingSizeText` and
+lists them all in `servingOptions`.
+
+Scaled components also carry `totalGrams` (`quantity × servingSizeGrams`, or
+`null`). Logged components keep all of these, frozen like the totals. A manual
+component may send its own `servingSizeText` / `servingSizeGrams`.
+
+### Food types
+
+Each item that is not part of a dish gets a `foodType` from one fixed list, in
+display order: Entrees, Sandwiches and Wraps, Salads and Bowls, Soups, Sides,
+Breakfast, Pastries and Bakery, Desserts, Snacks, Drinks, Sauces and Toppings,
+Other. `app/subcategorize.py` decides it in three steps:
+
+1. Duke's category header, when it names one type (`Desserts`, `Sides`,
+   `Coffee and Tea`, `Salad Add Ons`). A header joining different types with
+   "and" or a comma (`Soups, Sides and Drinks`) is skipped.
+2. Keywords in the item name, matched as whole words, so `tea` does not match
+   `Steak` and `egg` does not match `Eggplant`.
+3. `Other`.
+
+The dishes endpoints return the items both ways: `standalone` keeps Duke's own
+categories with `foodType` and `station` (Duke's header) on each item, and
+`standaloneByFoodType` is the same items as
+`[{"foodType", "itemCount", "items"}]` in display order, empty types omitted.
+
 ### Locations not on NetNutrition
 
 `/units` is always live, never hardcoded. `/units/lookup?name=` returns HTTP 200
@@ -263,6 +305,23 @@ while. One unreachable venue is reported, never fatal to the rest.
 (`standaloneUnits` is keyed by *name* rather than id for the same
 renumbering reason described above.)
 
+### Auditing the overrides by hand
+
+`scripts/audit_menus.py` walks every venue with the backend's own CBORD client
+and prints each category's id, header, item count and status: mapped to a dish,
+pinned standalone, or unmapped (with the dish the matcher puts it in, if any).
+It ends with the override ids found on no menu.
+
+```bash
+python scripts/audit_menus.py --days 7            # every date in the next week
+python scripts/audit_menus.py --items             # also list item names
+python scripts/audit_menus.py --json audit.json   # full output for scripting
+```
+
+A venue that publishes no menu in the window is listed, and its ids look dead
+without being dead. Remove an id only when its venue was open and the id was
+still missing.
+
 ## Layout
 
 ```
@@ -271,13 +330,17 @@ app/
   parsers.py          HTML → normalized macros (units, menus, periods, labels)
   scaling.py          fractional scaling + multi-component summing
   dishes.py           category-header clustering into buildable dishes
+  subcategorize.py    food type for each standalone item
   dish_overrides.json hand-editable grouping overrides
   db.py               SQLite cache + food log
   main.py             FastAPI routes
+scripts/
+  audit_menus.py      live audit of every hall's categories against the overrides
 tests/
   fixtures/           real captured NetNutrition responses (HTML + JSON envelopes)
   test_parsers.py  test_cbord_session.py
   test_store_and_sum.py  test_dishes.py
+  test_serving.py  test_food_types.py
 ```
 
 ## Deploying on Replit
@@ -330,7 +393,7 @@ ALLOWED_ORIGINS=https://duke-nutrition-tracker.replit.app
 
 Complete: session wrapper, HTML parsing, dish grouping, fractional scaling,
 multi-component meals, caching, SQLite log, and manual-entry fallback.
-**58 tests pass**, verified end-to-end against live NetNutrition in production.
+**218 tests pass**, verified end-to-end against live NetNutrition in production.
 
 **No API keys, no paid services** — the whole thing runs on free infrastructure.
 

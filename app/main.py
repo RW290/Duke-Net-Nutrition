@@ -274,6 +274,7 @@ def unit_menus(unit_id: str, refresh: bool = Query(False)):
     cached = store.cache_get(key)
     if cached is not None:
         _remember_menu_units(unit_id, cached.get("periods") or [])
+        _fill_serving_grams(cached.get("directItems"))
         return cached
 
     try:
@@ -294,8 +295,24 @@ def unit_menus(unit_id: str, refresh: bool = Query(False)):
         })
     payload = {"unitId": unit_id, "periods": periods, "directItems": direct}
     store.cache_set(key, payload, ttl=MENU_TTL_SECONDS)
+    _fill_serving_grams(direct)
     return payload
 
+
+
+def _fill_serving_grams(menu: Optional[dict]) -> None:
+    if not menu:
+        return
+    items = [item for cat in menu.get("categories", []) for item in cat.get("items", [])]
+    labels = store.cache_get_many([f"label:{item['detailOid']}" for item in items])
+    for item in items:
+        label = labels.get(f"label:{item['detailOid']}") or {}
+        if label.get("servingSizeGrams") is not None:
+            item["servingSizeGrams"] = label["servingSizeGrams"]
+            item["servingSizeGramsSource"] = label.get("servingSizeGramsSource") or "label"
+        else:
+            item["servingSizeGrams"] = None
+            parsers.with_serving_grams(item)
 
 
 def _index_menu_items(menu: dict, unit_id: Optional[str], menu_oid: Optional[str],
@@ -341,6 +358,7 @@ def menu_items(menu_oid: str, refresh: bool = Query(False)):
         store.cache_clear(key)
     cached = store.cache_get(key)
     if cached is not None:
+        _fill_serving_grams(cached)
         return cached
 
     owning_unit = _resolve_menu_unit(menu_oid)
@@ -363,6 +381,7 @@ def menu_items(menu_oid: str, refresh: bool = Query(False)):
     _index_menu_items(menu, unit_id=owning_unit, menu_oid=menu_oid)
     payload = {"menuOid": menu_oid, **menu}
     store.cache_set(key, payload, ttl=MENU_TTL_SECONDS)
+    _fill_serving_grams(payload)
     return payload
 
 
@@ -444,7 +463,7 @@ def _item_macros(detail_oid: str, menu_oid: Optional[str],
     key = f"label:{detail_oid}"
     cached = store.cache_get(key)
     if cached is not None:
-        return cached
+        return parsers.with_serving_grams(cached)
     if menu_oid and not unit_id:
         unit_id = store.cache_get(f"menu_unit:{menu_oid}")
     try:
@@ -494,6 +513,8 @@ class Component(BaseModel):
     proteinG: Optional[float] = None
     totalFatG: Optional[float] = None
     totalCarbG: Optional[float] = None
+    servingSizeText: Optional[str] = None
+    servingSizeGrams: Optional[float] = None
 
 
 class ComputeRequest(BaseModel):
@@ -506,9 +527,12 @@ def _resolve_components(components: list[Component]) -> list[dict]:
         if comp.detailOid:
             base = _item_macros(comp.detailOid, comp.menuOid, comp.unitId)
         elif comp.manualName:
+            grams = comp.servingSizeGrams if (comp.servingSizeGrams or 0) > 0 else None
             base = {
-                "name": comp.manualName, "servingSizeText": None,
-                "servingSizeGrams": None, "calories": comp.calories,
+                "name": comp.manualName, "servingSizeText": comp.servingSizeText,
+                "servingSizeGrams": grams,
+                "servingSizeGramsSource": "client" if grams else None,
+                "calories": comp.calories,
                 "proteinG": comp.proteinG, "totalFatG": comp.totalFatG,
                 "totalCarbG": comp.totalCarbG, "qualifiers": {},
             }
