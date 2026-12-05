@@ -6,7 +6,7 @@ import re
 import unicodedata
 from typing import Optional
 
-from .subcategorize import split_flat_category
+from .subcategorize import annotate_category, group_by_food_type
 
 MIN_PREFIX_WORDS = 2
 
@@ -113,7 +113,7 @@ def group_categories(categories: list[dict],
     standalone_units = (standalone_units if standalone_units is not None
                         else load_standalone_units())
     if unit_name and _venue_key(unit_name) in standalone_units:
-        return {"dishes": [], "standalone": list(categories)}
+        return _with_food_types({"dishes": [], "standalone": list(categories)})
 
     forced: dict[str, list[int]] = {}
     pinned_standalone: set[int] = set()
@@ -174,7 +174,6 @@ def group_categories(categories: list[dict],
 
     grouped_idxs = {i for d in dishes for i in d["_idxs"]}
     standalone = [categories[i] for i in range(len(categories)) if i not in grouped_idxs]
-    standalone = [split for cat in standalone for split in split_flat_category(cat)]
 
     dishes.sort(key=lambda d: min(d["_idxs"]))
     for d in dishes:
@@ -183,6 +182,12 @@ def group_categories(categories: list[dict],
     result = {"dishes": dishes, "standalone": standalone}
     if swept:
         result["venueSweepsRejected"] = swept
+    return _with_food_types(result)
+
+
+def _with_food_types(result: dict) -> dict:
+    result["standalone"] = [annotate_category(cat) for cat in result["standalone"]]
+    result["standaloneByFoodType"] = group_by_food_type(result["standalone"])
     return result
 
 

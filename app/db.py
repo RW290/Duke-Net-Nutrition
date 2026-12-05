@@ -113,6 +113,20 @@ class Store:
             return None
         return json.loads(row["value_json"])
 
+    def cache_get_many(self, keys: list[str]) -> dict[str, Any]:
+        found: dict[str, Any] = {}
+        now = time.time()
+        for start in range(0, len(keys), 500):
+            chunk = keys[start:start + 500]
+            marks = ",".join("?" * len(chunk))
+            with self._lock:
+                rows = self._conn.execute(
+                    f"SELECT key, value_json FROM cache WHERE key IN ({marks}) "
+                    "AND expires_at >= ?", (*chunk, now)).fetchall()
+            for row in rows:
+                found[row["key"]] = json.loads(row["value_json"])
+        return found
+
     def cache_set(self, key: str, value: Any, ttl: int = DEFAULT_TTL_SECONDS) -> None:
         now = time.time()
         with self._lock:

@@ -57,6 +57,41 @@ _PORTION_RE = re.compile(r"^\s*([\d.]+)\s*(oz|lb|g)\b", re.I)
 _GRAMS_PER = {"oz": 28.3495, "lb": 453.592, "g": 1.0}
 _MISMATCH_FACTOR = 3.0
 
+_WEIGHT_RE = re.compile(
+    r"^\s*(?P<num>\d+\s*/\s*\d+|\d*\.\d+|\d+)\s*"
+    r"(?P<unit>oz|ounces?|lbs?|pounds?|g|grams?)\b", re.I)
+_WEIGHT_UNIT_GRAMS = {"oz": 28.3495, "ounce": 28.3495, "lb": 453.592,
+                      "pound": 453.592, "g": 1.0, "gram": 1.0}
+
+
+def grams_from_serving_text(text: Optional[str]) -> Optional[float]:
+    m = _WEIGHT_RE.match(text or "")
+    if not m:
+        return None
+    raw = m.group("num")
+    if "/" in raw:
+        top, bottom = (float(part) for part in raw.split("/"))
+        if bottom == 0:
+            return None
+        value = top / bottom
+    else:
+        value = float(raw)
+    unit = m.group("unit").lower()
+    if unit not in _WEIGHT_UNIT_GRAMS:
+        unit = unit[:-1]
+    grams = round(value * _WEIGHT_UNIT_GRAMS[unit], 1)
+    return grams if grams > 0 else None
+
+
+def with_serving_grams(record: dict) -> dict:
+    if record.get("servingSizeGrams") is not None:
+        record.setdefault("servingSizeGramsSource", "label")
+        return record
+    grams = grams_from_serving_text(record.get("servingSizeText"))
+    record["servingSizeGrams"] = grams
+    record["servingSizeGramsSource"] = "serving_text" if grams is not None else None
+    return record
+
 
 def detect_serving_mismatch(label: dict) -> Optional[dict]:
     text = label.get("servingSizeText") or ""
@@ -89,6 +124,7 @@ def to_macros(label: dict) -> dict:
         "name": label.get("name"),
         "servingSizeText": label.get("servingSizeText"),
         "servingSizeGrams": label.get("servingSizeGrams"),
+        "servingSizeGramsSource": label.get("servingSizeGramsSource"),
         "calories": label.get("calories"),
         "proteinG": label.get("proteinG"),
         "totalFatG": label.get("totalFatG"),
@@ -128,6 +164,7 @@ def parse_nutrition_label(html: str) -> dict:
         servings_per = float(m.group(1)) if m else None
     out["servingSizeText"] = serving_text
     out["servingSizeGrams"] = _parse_serving_grams(serving_text or "")
+    with_serving_grams(out)
     out["servingsPerContainer"] = servings_per
 
     cal = label.select_one(".cbo_nn_LabelSubHeader .inline-div-right")
@@ -238,15 +275,27 @@ def _parse_item_row(row) -> Optional[dict]:
         name = link.get_text(" ", strip=True).replace("\xa0", " ").strip()
 
     cells = row.find_all("td", recursive=False)
-    serving = _text(cells[2]) if len(cells) >= 3 else None
+    serving, options = _serving_cell(cells[2]) if len(cells) >= 3 else (None, [])
 
-    return {
+    item = {
         "detailOid": detail_oid,
         "categoryId": row.get("data-categoryid"),
         "name": name,
         "servingSizeText": serving,
+        "servingSizeGrams": grams_from_serving_text(serving),
         "allergens": allergens,
     }
+    if len(options) > 1:
+        item["servingOptions"] = options
+    return item
+
+
+def _serving_cell(cell) -> tuple[Optional[str], list[str]]:
+    options = [_text(option) for option in cell.select("option")]
+    if not options:
+        return _text(cell), []
+    chosen = cell.select_one("option[selected]")
+    return (_text(chosen) if chosen is not None else options[0]), options
 
 
 

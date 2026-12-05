@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from .parsers import MACRO_FIELDS
 
-_PASSTHROUGH = {"name", "servingSizeText", "servingSizeGrams", "qualifiers",
-                "dataWarning"}
+_PASSTHROUGH = {"name", "servingSizeText", "servingSizeGrams",
+                "servingSizeGramsSource", "qualifiers", "dataWarning"}
 
 
 def scale_macros(base: dict, quantity: float, ndigits: int = 2) -> dict:
@@ -19,6 +19,8 @@ def scale_macros(base: dict, quantity: float, ndigits: int = 2) -> dict:
         else:
             out[key] = value
     out["quantity"] = quantity
+    grams = base.get("servingSizeGrams")
+    out["totalGrams"] = None if grams is None else round(grams * quantity, 1)
     return out
 
 
